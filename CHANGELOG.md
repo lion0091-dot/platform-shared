@@ -2,6 +2,17 @@
 
 `@platform/shared/payments`·`@platform/shared/secrets` 의 변경 이력. 형식은 단순 목록이며, 소비 앱 전환 안내는 `docs/payments-api-draft.md` §9.
 
+## v0.4.0-rc.16 — withholding 규칙 선택형 계산·판정, 임시 기본값 (추가형)
+
+**임시 기본값(세무사 답 대기)**: `WITHHOLDING_RULE_INTERIM`(원 미만 버림·총액−소득세·소액부징수 없음·건별 = 기존 `computePersonalWithholding` 과 같은 값, 기준 DB 식과 0~1,000,000 전수·큰 값 표본에서 1원도 다르지 않음을 시험으로 고정)·`WITHHOLDING_TARGET_BASIS_INTERIM`(`TAX_INVOICE_ISSUED_ONLY`: 계산서 발행 확인 건만 사업자, 미발행·모름은 개인, 사업자번호는 판정에 쓰지 않음). 세무사 답이 다르면 다음 rc 에서 이 두 상수의 값만 바꾼다 — 상수를 쓰는 앱은 핀만 올리면 따라간다(그때 **동작 변경**으로 표시).
+- `judgeWithholdingTargetBy` 근거에 `TAX_INVOICE_ISSUED_ONLY` 추가, 사유 `TAX_INVOICE_NOT_CONFIRMED`(`WithholdingTargetByReason` 에만 있음).
+
+원천징수 끝수·지방소득세·소액부징수·합산 방식과 판정 근거를 **호출 쪽이 고르는** 함수를 더한다. 함수 자체에는 기본값이 없다(규칙을 넘기지 않으면 `INVALID_RULE`, 임시 기본값은 위 상수로 넘긴다). 기존 `computePersonalWithholding`·`judgeWithholdingTarget`·`WithholdingTargetReason` 은 바뀌지 않는다.
+- `computeWithholding(지급액, 규칙)` → `{ ok:true, value:{ total, income, local, exempt } }` 또는 `{ ok:false, code }`. 규칙 = `incomeRounding`(`WON` 원 미만 버림 / `TEN_WON` 10원 미만 버림) · `localMethod`(`INCOME_RATE` 소득세×10% / `TOTAL_MINUS_INCOME` 3.3% 총액−소득세) · `smallAmountExemption`(소득세 1,000원 미만이면 0) · `aggregation`. 예 236,880 → 7,817 / 7,816 / 7,810. `WON`+`TOTAL_MINUS_INCOME`+소액부징수 끔은 `computePersonalWithholding` 과 같은 값(전수 시험).
+- `computeWithholdingForPeriod(지급 목록, 규칙)`: `PER_PAYMENT` 건별 계산 후 합, `MONTHLY_SUM` 합계로 한 번 계산(건별 배분은 하지 않음, `perPayment: null`).
+- `judgeWithholdingTargetBy(입력, 근거)`: `BUSINESS_NUMBER_FIRST`(기존 판정과 같음) / `TAX_INVOICE_ONLY` / `BUSINESS_NUMBER_ONLY`. 모르면 `NEEDS_CHECK`.
+- `isValidWithholdingRule`, 상수 `WITHHOLDING_SMALL_AMOUNT_LIMIT`(1000).
+
 ## v0.4.0-rc.15 — package.json BOM 제거 (표기 정정)
 
 rc.13·rc.14 의 `package.json` 이 UTF-8 BOM(EF BB BF)으로 시작해, 쓰는 앱의 번들러(webpack)가 이 파일을 JSON 으로 읽지 못하고 빌드가 깨졌다. 코드·export·동작은 rc.14 와 같다(BOM 만 제거). rc.13·rc.14 태그는 옮기지 않는다 → **rc.13·rc.14 대신 rc.15 를 핀으로 쓴다.**
