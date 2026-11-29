@@ -2,3 +2,19 @@ node_modules
 
 # 세션 설정·작업 폴더(worktree) — 커밋하지 않는다
 .claude/
+
+# --- 비밀 파일(표준) ---
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+.vercel/
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.ppk
+.npmrc.local
