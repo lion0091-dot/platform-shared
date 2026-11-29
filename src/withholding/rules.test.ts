@@ -7,7 +7,9 @@ import {
   judgeWithholdingTarget,
   judgeWithholdingTargetBy,
   WITHHOLDING_MAX_SUPPLY,
+  WITHHOLDING_RULE_INTERIM,
   WITHHOLDING_SMALL_AMOUNT_LIMIT,
+  WITHHOLDING_TARGET_BASIS_INTERIM,
   type WithholdingRule,
 } from "./index";
 
@@ -196,5 +198,59 @@ describe("judgeWithholdingTargetBy — 판정 근거 선택", () => {
 
   it("근거 값이 선택지 밖이면 던지지 않고 확인 필요", () => {
     expect(judgeWithholdingTargetBy({ businessNumber: false, taxInvoice: false }, "X" as never)).toEqual({ decision: "NEEDS_CHECK", personal: null, reason: "BASIS_UNKNOWN" });
+  });
+});
+
+describe("임시 기본값(세무사 답 대기) — 기준 구현 현행 DB 식과 1원도 다르지 않음", () => {
+  // 기준 DB 식: 총액 (s::bigint * 33 / 1000)::integer, 소득세 (s::bigint * 3 / 100)::integer, 지방 = 총액 − 소득세 (정수 나눗셈은 0 방향 절사)
+  const sql = (s: number) => {
+    const b = BigInt(s);
+    const total = Number((b * 33n) / 1000n);
+    const income = Number((b * 3n) / 100n);
+    return [total, income, total - income];
+  };
+  const same = (s: number) => {
+    const r = computeWithholding(s, WITHHOLDING_RULE_INTERIM);
+    if (!r.ok) return false;
+    const [t, i, l] = sql(s);
+    return r.value.total === t && r.value.income === i && r.value.local === l && r.value.exempt === false;
+  };
+
+  it("규칙 값: 원 미만 버림·총액−소득세·소액부징수 없음·건별, 바꿀 수 없음", () => {
+    expect(WITHHOLDING_RULE_INTERIM).toEqual({ incomeRounding: "WON", localMethod: "TOTAL_MINUS_INCOME", smallAmountExemption: false, aggregation: "PER_PAYMENT" });
+    expect(Object.isFrozen(WITHHOLDING_RULE_INTERIM)).toBe(true);
+    expect(val(236880, WITHHOLDING_RULE_INTERIM)).toEqual([7817, 7106, 711]);
+    expect(val(191760, WITHHOLDING_RULE_INTERIM)).toEqual([6328, 5752, 576]);
+  });
+
+  it("0 ~ 1,000,000 전수 일치", () => {
+    for (let s = 0; s <= 1_000_000; s++) if (!same(s)) throw new Error(`불일치 ${s}`);
+  });
+
+  it("큰 값: 1,000원 간격 1,000,000 ~ 100,000,000, 경계·상한 근처, 의사 난수 20만 건(0 ~ 상한)", () => {
+    for (let s = 1_000_000; s <= 100_000_000; s += 1000) if (!same(s) || !same(s + 999)) throw new Error(`불일치 ${s}`);
+    for (let s = WITHHOLDING_MAX_SUPPLY - 5000; s <= WITHHOLDING_MAX_SUPPLY; s++) if (!same(s)) throw new Error(`불일치 ${s}`);
+    let x = 123456789;
+    for (let k = 0; k < 200_000; k++) {
+      x = (Math.imul(x, 1103515245) + 12345) >>> 0;
+      const s = x % (WITHHOLDING_MAX_SUPPLY + 1);
+      if (!same(s)) throw new Error(`불일치 ${s}`);
+    }
+  });
+
+  it("한 달 목록도 건별 합이다(건별 DB 계산의 합과 같음)", () => {
+    const list = [236880, 191760, 99999, 33333, 0];
+    const r = computeWithholdingForPeriod(list, WITHHOLDING_RULE_INTERIM);
+    const expectTotal = list.reduce((a, s) => a + sql(s)[0], 0);
+    expect(r.ok && r.value.total).toBe(expectTotal);
+  });
+
+  it("임시 판정: 계산서 발행 확인(true)만 사업자, 미발행·모름·null 은 개인, 사업자번호는 보지 않는다", () => {
+    expect(WITHHOLDING_TARGET_BASIS_INTERIM).toBe("TAX_INVOICE_ISSUED_ONLY");
+    const j = (bn: boolean | string | null | undefined, inv: boolean | null | undefined) => judgeWithholdingTargetBy({ businessNumber: bn, taxInvoice: inv }, WITHHOLDING_TARGET_BASIS_INTERIM);
+    for (const bn of [true, false, null, undefined, "1234567890"]) {
+      expect(j(bn, true)).toEqual({ decision: "BUSINESS", personal: false, reason: "TAX_INVOICE" });
+      for (const inv of [false, null, undefined]) expect(j(bn, inv)).toEqual({ decision: "PERSONAL", personal: true, reason: "TAX_INVOICE_NOT_CONFIRMED" });
+    }
   });
 });

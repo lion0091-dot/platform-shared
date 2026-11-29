@@ -104,14 +104,22 @@ export function judgeWithholdingTarget(input: WithholdingTargetInput): Withholdi
  * 입력 의미와 «사업자번호는 isValidBusinessNumber 결과를 넘길 것» 지침은 judgeWithholdingTarget 과 같다.
  * 모르면 단정하지 않고 NEEDS_CHECK — 확인 필요 건을 어떻게 처리할지(떼고 줄지, 보류할지)는 앱 몫이다. 근거 값이 선택지 밖이면 던지지 않고 NEEDS_CHECK.
  */
-export type WithholdingTargetBasis = "BUSINESS_NUMBER_FIRST" | "TAX_INVOICE_ONLY" | "BUSINESS_NUMBER_ONLY";
+export type WithholdingTargetBasis = "BUSINESS_NUMBER_FIRST" | "TAX_INVOICE_ONLY" | "BUSINESS_NUMBER_ONLY" | "TAX_INVOICE_ISSUED_ONLY";
+
+/**
+ * **임시 기본 판정 근거 — 세무사 답 대기.** "TAX_INVOICE_ISSUED_ONLY": 계산서가 발행됐다고 확인된 건(taxInvoice === true)만 사업자,
+ * 그 밖(미발행·모름·null)은 모두 개인(원천징수 대상)으로 본다. 모름도 단정하는 유일한 근거다(NEEDS_CHECK 를 내지 않는다).
+ * 사업자번호는 판정에 쓰지 않는다(보조 근거로만 — 사업자번호가 있고 계산서가 없는 건의 처리는 세무사 답 대기). 답이 다르면 이 상수만 바꾼다.
+ */
+export const WITHHOLDING_TARGET_BASIS_INTERIM: WithholdingTargetBasis = "TAX_INVOICE_ISSUED_ONLY";
 
 /** judgeWithholdingTargetBy 의 사유: 기존 다섯 가지 + 선택형에서만 나오는 세 가지(기존 WithholdingTargetReason 은 바꾸지 않는다). */
 export type WithholdingTargetByReason =
   | WithholdingTargetReason
   | "NO_TAX_INVOICE" // TAX_INVOICE_ONLY: 계산서 없음 → 개인
   | "NO_BUSINESS_NUMBER" // BUSINESS_NUMBER_ONLY: 사업자번호 없음 → 개인
-  | "BASIS_UNKNOWN"; // 판정 근거 값이 선택지 밖
+  | "BASIS_UNKNOWN" // 판정 근거 값이 선택지 밖
+  | "TAX_INVOICE_NOT_CONFIRMED"; // TAX_INVOICE_ISSUED_ONLY: 계산서 발행이 확인되지 않음(모름 포함) → 개인
 
 export interface WithholdingTargetBy extends Omit<WithholdingTarget, "reason"> {
   readonly reason: WithholdingTargetByReason;
@@ -130,6 +138,10 @@ export function judgeWithholdingTargetBy(input: WithholdingTargetInput, basis: W
     if (bn === true) return { decision: "BUSINESS", personal: false, reason: "BUSINESS_NUMBER" };
     if (bn === false) return { decision: "PERSONAL", personal: true, reason: "NO_BUSINESS_NUMBER" };
     return { decision: "NEEDS_CHECK", personal: null, reason: "BUSINESS_NUMBER_UNKNOWN" };
+  }
+  if (basis === "TAX_INVOICE_ISSUED_ONLY") {
+    if (presence(input?.taxInvoice) === true) return { decision: "BUSINESS", personal: false, reason: "TAX_INVOICE" };
+    return { decision: "PERSONAL", personal: true, reason: "TAX_INVOICE_NOT_CONFIRMED" };
   }
   return { decision: "NEEDS_CHECK", personal: null, reason: "BASIS_UNKNOWN" };
 }

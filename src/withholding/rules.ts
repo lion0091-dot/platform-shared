@@ -37,6 +37,18 @@ export interface WithholdingRule {
   readonly aggregation: WithholdingAggregation;
 }
 
+/**
+ * **임시 기본 규칙 — 세무사 답 대기.** 세무사 답(2026-12 회의) 전까지 쓰는 임시 값이며, 답이 다르면 이 상수의 값만 바꾼다.
+ * 기준 구현의 현행 DB 식과 같다: 총액 = (지급액 × 33 / 1000) 정수 나눗셈, 소득세 = (지급액 × 3 / 100) 정수 나눗셈, 지방소득세 = 총액 − 소득세,
+ * 소액부징수 없음, 건별 계산(0 이상 입력에서 1원도 다르지 않음을 시험으로 고정). = computePersonalWithholding 과 같은 값.
+ */
+export const WITHHOLDING_RULE_INTERIM: WithholdingRule = Object.freeze({
+  incomeRounding: "WON",
+  localMethod: "TOTAL_MINUS_INCOME",
+  smallAmountExemption: false,
+  aggregation: "PER_PAYMENT",
+});
+
 /** 소액부징수 기준: 소득세가 이 값 미만이면 징수하지 않는다(규칙에서 켰을 때만). */
 export const WITHHOLDING_SMALL_AMOUNT_LIMIT = 1000;
 
