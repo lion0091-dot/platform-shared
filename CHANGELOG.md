@@ -2,6 +2,14 @@
 
 `@platform/shared/payments`·`@platform/shared/secrets` 의 변경 이력. 형식은 단순 목록이며, 소비 앱 전환 안내는 `docs/payments-api-draft.md` §9.
 
+## 미발표 — withholding 규칙 선택형 계산·판정 (추가형, 버전·태그 없음)
+
+[세무사 답 대기] 원천징수 끝수·지방소득세·소액부징수·합산 방식과 판정 근거를 **호출 쪽이 고르는** 함수를 더한다. **기본 규칙은 정하지 않았다**(규칙을 넘기지 않으면 `INVALID_RULE`). 기존 `computePersonalWithholding`·`judgeWithholdingTarget`·`WithholdingTargetReason` 은 바뀌지 않는다.
+- `computeWithholding(지급액, 규칙)` → `{ ok:true, value:{ total, income, local, exempt } }` 또는 `{ ok:false, code }`. 규칙 = `incomeRounding`(`WON` 원 미만 버림 / `TEN_WON` 10원 미만 버림) · `localMethod`(`INCOME_RATE` 소득세×10% / `TOTAL_MINUS_INCOME` 3.3% 총액−소득세) · `smallAmountExemption`(소득세 1,000원 미만이면 0) · `aggregation`. 예 236,880 → 7,817 / 7,816 / 7,810. `WON`+`TOTAL_MINUS_INCOME`+소액부징수 끔은 `computePersonalWithholding` 과 같은 값(전수 시험).
+- `computeWithholdingForPeriod(지급 목록, 규칙)`: `PER_PAYMENT` 건별 계산 후 합, `MONTHLY_SUM` 합계로 한 번 계산(건별 배분은 하지 않음, `perPayment: null`).
+- `judgeWithholdingTargetBy(입력, 근거)`: `BUSINESS_NUMBER_FIRST`(기존 판정과 같음) / `TAX_INVOICE_ONLY` / `BUSINESS_NUMBER_ONLY`. 모르면 `NEEDS_CHECK`.
+- `isValidWithholdingRule`, 상수 `WITHHOLDING_SMALL_AMOUNT_LIMIT`(1000).
+
 ## v0.4.0-rc.15 — package.json BOM 제거 (표기 정정)
 
 rc.13·rc.14 의 `package.json` 이 UTF-8 BOM(EF BB BF)으로 시작해, 쓰는 앱의 번들러(webpack)가 이 파일을 JSON 으로 읽지 못하고 빌드가 깨졌다. 코드·export·동작은 rc.14 와 같다(BOM 만 제거). rc.13·rc.14 태그는 옮기지 않는다 → **rc.13·rc.14 대신 rc.15 를 핀으로 쓴다.**
