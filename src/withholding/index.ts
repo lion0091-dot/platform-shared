@@ -113,6 +113,14 @@ export type WithholdingTargetBasis = "BUSINESS_NUMBER_FIRST" | "TAX_INVOICE_ONLY
  */
 export const WITHHOLDING_TARGET_BASIS_INTERIM: WithholdingTargetBasis = "TAX_INVOICE_ISSUED_ONLY";
 
+/**
+ * **확정 판정 근거(2026-12-01 세무사 답변 2-2·2-3 반영).** "BUSINESS_NUMBER_FIRST": 유효한 사업자번호가 있으면 계산서가 없어도 사업자(원천징수 없음),
+ * 사업자번호 없음 + 계산서 없음이면 개인(3.3%), 사업자번호를 모르면 NEEDS_CHECK(확인될 때까지 지급 보류 — 처리는 앱 몫).
+ * **businessNumber 에는 `isValidBusinessNumber(값)` 결과를 넘기고, 조회하지 않은 값은 `undefined` 로 넘긴다**(넘기지 않으면 모든 건이 NEEDS_CHECK).
+ * WITHHOLDING_TARGET_BASIS_INTERIM 은 사용 앱이 이 상수로 바꾼 뒤 제거할 예정이다.
+ */
+export const WITHHOLDING_TARGET_BASIS_2026: WithholdingTargetBasis = "BUSINESS_NUMBER_FIRST";
+
 /** judgeWithholdingTargetBy 의 사유: 기존 다섯 가지 + 선택형에서만 나오는 세 가지(기존 WithholdingTargetReason 은 바꾸지 않는다). */
 export type WithholdingTargetByReason =
   | WithholdingTargetReason
