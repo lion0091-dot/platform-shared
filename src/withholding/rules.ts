@@ -55,7 +55,7 @@ export const WITHHOLDING_RULE_INTERIM: WithholdingRule = Object.freeze({
  * 예: 236,880 → 7,810 = 7,100 + 710(실지급 229,070) / 33,330 → 0 / 33,340 → 1,100 = 1,000 + 100.
  * 송금 1회에 여러 건이 묶이면 `allocateWithholdingForRemittance(그 송금의 건별 금액, WITHHOLDING_RULE_2026)` 을 쓴다
  * (aggregation 은 "MONTHLY_SUM" = 넘긴 목록을 먼저 합한다는 뜻 — 목록은 한 달이 아니라 **송금 1회** 단위로 넘긴다).
- * WITHHOLDING_RULE_INTERIM 은 이음·레저코어가 이 상수로 바꾼 뒤 제거할 예정이다.
+ * WITHHOLDING_RULE_INTERIM 은 사용 앱이 이 상수로 바꾼 뒤 제거할 예정이다.
  */
 export const WITHHOLDING_RULE_2026: WithholdingRule = Object.freeze({
   incomeRounding: "TEN_WON",

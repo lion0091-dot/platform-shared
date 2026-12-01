@@ -4,7 +4,7 @@
 
 ## v0.4.0-rc.17 — withholding 확정 규칙(2026-12-01 세무사 답변), 송금 1회 배분 (추가형)
 
-**추가형**: 기존 상수·함수 값은 바뀌지 않는다. `WITHHOLDING_RULE_INTERIM`·`WITHHOLDING_TARGET_BASIS_INTERIM` 은 그대로 두며 **이음·레저코어가 아래 2026 상수로 바꾼 뒤 제거 예정**이다(제거하는 rc 에서 호환 깨짐으로 표시).
+**추가형**: 기존 상수·함수 값은 바뀌지 않는다. `WITHHOLDING_RULE_INTERIM`·`WITHHOLDING_TARGET_BASIS_INTERIM` 은 그대로 두며 **사용 앱이 아래 2026 상수로 바꾼 뒤 제거 예정**이다(제거하는 rc 에서 호환 깨짐으로 표시).
 - `WITHHOLDING_RULE_2026`(세무사 답변 2-1): 소득세 = 지급액×3% 의 10원 미만 버림(`TEN_WON`), 지방소득세 = 소득세×10% 의 10원 미만 버림(`INCOME_RATE`), 소득세 1,000원 미만이면 둘 다 0(지급액 33,330원 이하), 계산 단위 = **실제 송금 1회 합계**(`aggregation: "MONTHLY_SUM"` — 넘긴 목록을 먼저 합한다는 뜻이며 목록은 송금 1회 단위로 넘긴다). 예 236,880 → 7,810 = 7,100 + 710(실지급 229,070), 33,330 → 0, 33,340 → 1,100.
 - `WITHHOLDING_TARGET_BASIS_2026`(답변 2-2·2-3) = `BUSINESS_NUMBER_FIRST`: 유효한 사업자번호가 있으면 계산서가 없어도 대상 아님, 사업자번호 없음 + 계산서 없음이면 개인(3.3%), 사업자번호를 모르면 `NEEDS_CHECK`(확인될 때까지 지급 보류 — 처리는 앱 몫). **`businessNumber` 에 `isValidBusinessNumber(값)` 결과를 넘길 것** — 넘기지 않으면(undefined) 모든 건이 `NEEDS_CHECK` 가 된다.
 - `allocateWithholdingForRemittance(건별 금액[], 규칙)` → `{ ok:true, value:{ paid, total, income, local, exempt, net, items:[{ paid, total, income, local, net }] } }` 또는 `{ ok:false, code, index? }`. 송금 1회에 묶인 건들의 합계로 한 번 계산하고(규칙의 aggregation 은 보지 않음), 세목(소득세·지방소득세)마다 금액 비율로 원 미만 버림 배분, 남는 끝수는 **가장 큰 건**(같으면 앞의 건)에 몰아준다 → 세목별 건별 합 = 합계가 항상 정확히 맞는다. 소액 면제면 모든 건 0. 0원 건 허용(몫 0), 빈 목록은 합계 0. 음수·정수 아님은 `index` 와 함께 거부, 합계 상한 초과는 `TOO_LARGE`. 건이 1개면 `computeWithholding` 과 같은 값. 예 20,000 + 20,000 한 번에 → 1,200 + 120 = 1,320(건마다 660), 따로 보내면 건마다 소액 면제 0.
