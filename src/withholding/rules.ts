@@ -49,6 +49,21 @@ export const WITHHOLDING_RULE_INTERIM: WithholdingRule = Object.freeze({
   aggregation: "PER_PAYMENT",
 });
 
+/**
+ * **확정 규칙(2026-12-01 세무사 답변 2-1 반영).** 소득세 = 지급액 × 3% 의 10원 미만 버림, 지방소득세 = 소득세 × 10% 의 10원 미만 버림,
+ * 소득세가 1,000원 미만이면 소득세·지방소득세 모두 0(지급액 33,330원 이하), 계산 단위 = **실제 송금 1회의 합계**.
+ * 예: 236,880 → 7,810 = 7,100 + 710(실지급 229,070) / 33,330 → 0 / 33,340 → 1,100 = 1,000 + 100.
+ * 송금 1회에 여러 건이 묶이면 `allocateWithholdingForRemittance(그 송금의 건별 금액, WITHHOLDING_RULE_2026)` 을 쓴다
+ * (aggregation 은 "MONTHLY_SUM" = 넘긴 목록을 먼저 합한다는 뜻 — 목록은 한 달이 아니라 **송금 1회** 단위로 넘긴다).
+ * WITHHOLDING_RULE_INTERIM 은 이음·레저코어가 이 상수로 바꾼 뒤 제거할 예정이다.
+ */
+export const WITHHOLDING_RULE_2026: WithholdingRule = Object.freeze({
+  incomeRounding: "TEN_WON",
+  localMethod: "INCOME_RATE",
+  smallAmountExemption: true,
+  aggregation: "MONTHLY_SUM",
+});
+
 /** 소액부징수 기준: 소득세가 이 값 미만이면 징수하지 않는다(규칙에서 켰을 때만). */
 export const WITHHOLDING_SMALL_AMOUNT_LIMIT = 1000;
 
@@ -140,4 +155,69 @@ export function computeWithholdingForPeriod(payments: readonly number[], rule: W
   const perPayment = payments.map((p) => compute(p, rule));
   const sum = perPayment.reduce((a, w) => ({ total: a.total + w.total, income: a.income + w.income, local: a.local + w.local }), { total: 0, income: 0, local: 0 });
   return { ok: true, value: { paid, ...sum, exempt: perPayment.length > 0 && perPayment.every((w) => w.exempt), perPayment } };
+}
+
+/** 송금 1회 배분에서 한 건의 몫. total = income + local, net = paid − total. */
+export interface WithholdingAllocationItem {
+  readonly paid: number;
+  readonly total: number;
+  readonly income: number;
+  readonly local: number;
+  /** 실지급액 = paid − total */
+  readonly net: number;
+}
+
+export interface WithholdingRemittance extends WithholdingAmount {
+  /** 송금 1회의 지급액 합계(계산 기준) */
+  readonly paid: number;
+  /** 실지급액 합계 = paid − total */
+  readonly net: number;
+  /** 입력 순서대로 건별 몫. 각 세목(income·local·total·net)의 건별 합은 위 합계와 정확히 같다. */
+  readonly items: readonly WithholdingAllocationItem[];
+}
+
+export type WithholdingRemittanceResult =
+  | { readonly ok: true; readonly value: WithholdingRemittance }
+  | { readonly ok: false; readonly code: WithholdingErrorCode; /** 문제가 된 건의 위치(0부터). 규칙 오류·합계 초과면 없음 */ readonly index?: number };
+
+/** 세액 tax 를 금액 비율로 나눈다(각 건 버림, 남는 끝수는 가장 큰 건 — 같으면 앞의 건 — 에 몰아준다). sum > 0 일 때만 부른다. */
+function splitByRatio(tax: number, amounts: readonly number[], sum: number, largest: number): number[] {
+  const t = BigInt(tax);
+  const s = BigInt(sum);
+  const out = amounts.map((a) => Number((t * BigInt(a)) / s));
+  out[largest] += tax - out.reduce((a, b) => a + b, 0);
+  return out;
+}
+
+/**
+ * **실제 송금 1회**에 묶인 여러 건의 원천징수: 건별 금액을 먼저 합해 그 합계로 소득세·지방소득세를 한 번 계산하고(규칙의 aggregation 은 보지 않는다),
+ * 그 세액을 건별 금액 비율로 나눈다. 던지지 않는다. 확정 규칙은 `WITHHOLDING_RULE_2026` 을 넘긴다.
+ *  - 배분: 세목(소득세·지방소득세)마다 따로 «세액 × 건 금액 ÷ 합계» 를 원 미만 버림하고, 남는 끝수(건수 미만의 원)는 **가장 큰 건**(같으면 앞의 건)에 더한다.
+ *    그래서 건별 소득세 합 = 소득세, 건별 지방소득세 합 = 지방소득세가 항상 정확히 맞는다. 건별 몫은 원 단위다(10원 단위 끝수는 합계에만 적용 — 신고는 합계 기준).
+ *  - 소액부징수(규칙에서 켰고 합계 소득세가 1,000원 미만)면 모든 건이 0, exempt = true.
+ *  - 0원 건은 허용하며 몫은 0(합계가 0 이면 모든 건 0, 소액부징수를 켰으면 exempt = true). 빈 목록은 합계 0·items 빈 배열.
+ *  - 음수·정수 아님·상한 초과 건은 거부(index 에 위치). 취소 반대 행은 호출 쪽이 절댓값으로 계산한 뒤 부호를 붙인다.
+ *  - 건이 1개면 결과는 computeWithholding(그 금액, 규칙)과 같다.
+ * 송금 묶기(어떤 건을 한 번에 보내는지)는 호출 쪽이 한다. 여러 번 나눠 보내면 송금마다 따로 부른다.
+ */
+export function allocateWithholdingForRemittance(payments: readonly number[], rule: WithholdingRule): WithholdingRemittanceResult {
+  if (!isValidWithholdingRule(rule)) return { ok: false, code: "INVALID_RULE" };
+  if (!Array.isArray(payments)) return { ok: false, code: "NOT_INTEGER" };
+  let paid = 0;
+  let largest = 0;
+  for (let i = 0; i < payments.length; i++) {
+    const bad = checkAmount(payments[i]);
+    if (bad) return { ok: false, code: bad, index: i };
+    paid += payments[i];
+    if (payments[i] > payments[largest]) largest = i;
+  }
+  if (paid > WITHHOLDING_MAX_SUPPLY) return { ok: false, code: "TOO_LARGE" };
+  const w = compute(paid, rule);
+  const incomes = paid > 0 ? splitByRatio(w.income, payments, paid, largest) : payments.map(() => 0);
+  const locals = paid > 0 ? splitByRatio(w.local, payments, paid, largest) : payments.map(() => 0);
+  const items = payments.map((p, i) => {
+    const total = incomes[i] + locals[i];
+    return { paid: p, total, income: incomes[i], local: locals[i], net: p - total };
+  });
+  return { ok: true, value: { paid, ...w, net: paid - w.total, items } };
 }
